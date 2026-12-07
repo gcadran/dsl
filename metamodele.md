@@ -33,10 +33,8 @@ classDiagram
 
 ### `Program` — le programme entier
 
-C'est la brique de départ : tout le fichier. Elle contient **uniquement des fonctions**, autant qu'on veut.
+C'est la brique de départ : tout le fichier. Elle contient uniquement des fonctions et autant qu'on veut.
 
-- **Pourquoi seulement des fonctions ?** Dans les exemples du sujet, aucune instruction n'est écrite en dehors d'une fonction. Le programme démarre par la fonction nommée `entry`.
-- **Pourquoi « entry » n'apparaît pas dans le diagramme ?** Le diagramme décrit quelles briques existent et comment elles s'emboîtent, pas toutes les règles du langage. La règle « il doit exister une fonction `entry` » sera vérifiée en partie 2, dans les règles de validation.
 
 ### `FunctionDecl` — une fonction
 
@@ -53,19 +51,16 @@ Une valeur que l'on donne à la fonction au moment de l'appeler. Par exemple, da
 
 ### `Variable` — la catégorie « variable »
 
-C'est une catégorie qui regroupe **deux sortes de briques** : les paramètres et les variables créées avec `var` (voir vue 2). Les deux ont un nom et un type, et les deux peuvent être utilisés dans un calcul.
+C'est une catégorie qui regroupe deux sortes de briques : les paramètres et les variables créées avec `var` (voir vue 2). Les deux ont un nom et un type, et les deux peuvent être utilisés dans un calcul.
 
-- **Pourquoi cette catégorie ?** Quand on écrit `count` dans un calcul, `count` peut être un paramètre ou une variable créée avec `var`. Grâce à la catégorie commune, on peut dire simplement « ce nom désigne une variable », sans se soucier de laquelle des deux sortes il s'agit.
 
 ### `Block` — un bloc d'instructions
 
 Une suite d'instructions entre accolades `{ … }`, exécutées dans l'ordre.
 
-- **Pourquoi en faire une brique ?** Le même besoin revient à plusieurs endroits : le corps d'une fonction, le corps d'une boucle, les deux branches d'un « si… sinon ». On le définit une seule fois et on le réutilise partout.
-
 ### `Statement` — la catégorie « instruction »
 
-Une instruction est une ligne qui **fait quelque chose** : avancer, tourner, créer une variable, répéter… Le détail est dans la vue 2.
+Une instruction est une ligne qui fait quelque chose : avancer, tourner, créer une variable, répéter… Le détail est dans la vue 2.
 
 ---
 
@@ -143,16 +138,14 @@ classDiagram
 
 Exemple : `var number count = 0`.
 
-- Elle porte un **nom** (`count`), un **type** (`number`) et une **valeur de départ** (`0`).
-- **Pourquoi deux triangles ?** Cette brique est à la fois **une instruction** (c'est une ligne du programme) et **une variable** (on peut ensuite l'utiliser dans des calculs). Elle appartient donc aux deux catégories.
-- **Pourquoi la valeur de départ est facultative (`0..1`) ?** Pour permettre de créer une variable et de lui donner une valeur plus tard (`var number x` puis `x = 5`). Ce choix peut être changé si vous préférez l'imposer.
+- Elle porte un nom (`count`), un type (`number`) et une valeur de départ (`0`).
+- **Pourquoi la valeur de départ est facultative (`0..1`) ?** Pour permettre de créer une variable et de lui donner une valeur plus tard (`var number x` puis `x = 5`).
 
 #### `Assignment` — changer la valeur d'une variable
 
 Exemple : `count = count + 1`.
 
-- Elle **désigne** (flèche simple) une variable existante, et **contient** (losange) la nouvelle valeur.
-- **Pourquoi une flèche simple vers la variable, et pas un losange ?** La variable n'est pas créée par cette ligne : elle existe déjà ailleurs. L'affectation se contente de la *nommer*, comme un renvoi « voir plus haut ». En revanche, le calcul `count + 1` n'existe que dans cette ligne : il en fait partie, d'où le losange.
+Elle désigne une variable existante, et contient la nouvelle valeur.
 
 ### Famille 2 — Contrôler le déroulement du programme
 
@@ -160,21 +153,19 @@ Exemple : `count = count + 1`.
 
 Exemple : `loop count < 5 { … }`.
 
-- Elle contient une **condition** (un calcul qui donne vrai ou faux) et un **bloc** à répéter.
-- **Pourquoi une seule sorte de boucle ?** « Répéter N fois » peut s'écrire avec un compteur, comme le fait l'exemple 1. Une seule sorte de boucle suffit et garde le langage simple.
+Elle contient une condition (un calcul qui donne vrai ou faux) et un bloc à répéter.
 
 #### `If` — exécuter quelque chose seulement si une condition est vraie
 
 Exemple : `if distance < 10 { … } else { … }`.
 
-- Elle contient une **condition**, un **bloc « alors »** obligatoire, et un **bloc « sinon »** facultatif (`0..1`), car on n'a pas toujours besoin d'un « sinon ».
-- Cette instruction n'apparaît pas dans les exemples, mais le sujet impose les conditions.
+Elle contient une condition, un bloc « alors » obligatoire, et un bloc « sinon » facultatif, car on n'a pas toujours besoin d'un « sinon ».
 
 #### `Return` — terminer une fonction
 
 Exemple : `return distance * 2`.
 
-- Elle contient la **valeur renvoyée**, facultative : une fonction `void` peut simplement s'arrêter avec `return` sans rien renvoyer.
+- Elle contient la valeur renvoyée mais est facultative; une fonction `void` peut simplement s'arrêter avec `return` sans rien renvoyer.
 
 ### Famille 3 — Piloter le robot
 
@@ -182,20 +173,20 @@ Exemple : `return distance * 2`.
 
 Exemple : `Forward 30 in cm`.
 
-- Elle porte une **direction** (choisie dans la liste `Direction`) et contient une **distance**.
+- Elle porte une direction (choisie dans la liste `Direction`) et contient une distance.
 - La distance est une valeur quelconque, pas seulement un nombre : `Forward dist - 25 in cm` est donc possible.
 
 #### `Rotation` — faire tourner le robot sur lui-même
 
 Exemple : `Clock 90`.
 
-- Elle porte un **sens** (horaire ou anti-horaire) et contient un **angle** en degrés.
+- Elle porte un sens (horaire ou anti-horaire) et contient un angle en degrés.
 
 #### `SetSpeed` — régler la vitesse
 
 Exemple : `setSpeed(150 in mm)`.
 
-- Elle contient la **vitesse**, c'est-à-dire la distance parcourue par seconde.
+- Elle contient la vitesse, c'est-à-dire la distance parcourue par seconde.
 
 ### Famille 4 — Appeler une fonction
 
@@ -203,7 +194,7 @@ Exemple : `setSpeed(150 in mm)`.
 
 Exemple : `square()`.
 
-- **Pourquoi elle apparaît ici et dans la vue 3 ?** Un appel de fonction peut s'utiliser de deux façons :
+- Un appel de fonction peut s'utiliser de deux façons :
   - seul sur une ligne, comme une instruction : `square()` ;
   - au milieu d'un calcul, quand la fonction renvoie une valeur : `var number x = double(3)`.
 - Elle appartient donc aux deux catégories, instruction et valeur. Son contenu est détaillé dans la vue 3.
@@ -296,25 +287,24 @@ Ces briques combinent d'autres valeurs.
 
 Exemples : `count + 1`, `count < 5`, `ready and safe`.
 
-- Elle contient un **côté gauche**, un **côté droit**, et porte l'**opération** choisie dans la liste `BinaryOperator`.
+- Elle contient un côté gauche, un côté droit, et porte l'opération choisie dans la liste `BinaryOperator`.
 - Chaque côté peut lui-même être un calcul : `(a + b) * 2` est une multiplication dont le côté gauche est une addition.
 
 #### `UnaryExpr` — une opération à un seul côté
 
 Exemples : `not ready` (le contraire d'un vrai/faux), `-distance` (l'opposé d'un nombre).
 
-- Elle contient **une seule valeur** et porte l'opération choisie dans la liste `UnaryOperator`.
+- Elle contient une seule valeur et porte l'opération choisie dans la liste `UnaryOperator`.
 
 #### `UnitExpr` — une valeur avec son unité
 
 Exemples : `150 in mm`, `dist - 25 in cm`, `getDistance() in cm`.
 
-- Elle contient **une valeur** et porte **une unité** choisie dans la liste `Unit`.
-- **Pourquoi elle contient une valeur quelconque, et pas seulement un nombre ?** Pour que l'unité puisse s'appliquer au résultat d'un calcul ou d'une lecture de capteur, comme dans l'exemple 2 du sujet.
+Elle contient une valeur et porte une unité choisie dans la liste `Unit`.
 
 ### Les renvois vers une autre partie du programme
 
-Ces briques **désignent** (flèche simple) quelque chose qui a été créé ailleurs : une variable ou une fonction.
+Ces briques désignent (flèche simple) quelque chose qui a été créé ailleurs : une variable ou une fonction.
 
 #### `VarRef` — utiliser une variable dans un calcul
 
@@ -327,8 +317,8 @@ Exemple : `count` dans `count < 5`.
 
 Exemple : `double(3)`.
 
-- Elle **désigne** la fonction appelée (flèche simple, car la fonction est définie ailleurs dans le programme).
-- Elle **contient** les valeurs données à la fonction (les « arguments ») : zéro, une ou plusieurs.
+- Elle désigne la fonction appelée (flèche simple, car la fonction est définie ailleurs dans le programme).
+- Elle contient les valeurs données à la fonction (les « arguments ») : zéro, une ou plusieurs.
 
 ---
 
