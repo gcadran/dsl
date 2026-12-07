@@ -10,9 +10,10 @@ Cette vue montre le « squelette » : ce qui contient quoi, du programme entier 
 classDiagram
     direction LR
     class Program
+    class EntryFunction
     class FunctionDecl {
         name: string
-        returnType: Type
+        returnType: ReturnType
     }
     class Variable {
         <<abstract>>
@@ -24,7 +25,9 @@ classDiagram
     class Statement {
         <<abstract>>
     }
+    Program *-- "1" EntryFunction : entry
     Program *-- "0..*" FunctionDecl : functions
+    EntryFunction *-- "1" Block : body
     FunctionDecl *-- "0..*" Parameter : parameters
     FunctionDecl *-- "1" Block : body
     Block *-- "0..*" Statement : statements
@@ -33,7 +36,14 @@ classDiagram
 
 ### `Program` — le programme entier
 
-C'est la brique de départ : tout le fichier. Elle contient uniquement des fonctions et autant qu'on veut.
+C'est la brique de départ : tout le fichier. Elle contient exactement une fonction d'entrée, et autant de fonctions classiques qu'on veut.
+
+### `EntryFunction` — la fonction d'entrée
+
+Exemple : `let void entry () { … }`. C'est la fonction par laquelle le programme démarre. Elle n'a ni nom à choisir, ni paramètres, ni valeur renvoyée : elle contient seulement un corps.
+
+- Le programme en contient exactement une (`1`) : le métamodèle garantit à lui seul qu'il y a toujours un point de départ, et un seul.
+- Elle ne peut pas être appelée depuis le programme, car un appel de fonction ne peut désigner qu'une `FunctionDecl`.
 
 
 ### `FunctionDecl` — une fonction
@@ -41,7 +51,7 @@ C'est la brique de départ : tout le fichier. Elle contient uniquement des fonct
 Exemple : `let void square() { … }`. Une fonction porte :
 
 - un **nom** (`square`) ;
-- un **type de retour** : ce qu'elle renvoie une fois terminée. `void` signifie « rien » ;
+- un **type de retour**, choisi dans la liste `ReturnType` : ce qu'elle renvoie une fois terminée. `void` signifie « rien » ;
 - des **paramètres** : zéro, un ou plusieurs ;
 - un **corps** : exactement un bloc d'instructions.
 
@@ -52,6 +62,8 @@ Une valeur que l'on donne à la fonction au moment de l'appeler. Par exemple, da
 ### `Variable` — la catégorie « variable »
 
 C'est une catégorie qui regroupe deux sortes de briques : les paramètres et les variables créées avec `var` (voir vue 2). Les deux ont un nom et un type, et les deux peuvent être utilisés dans un calcul.
+
+Leur type est choisi dans la liste `Type`, qui ne contient pas `void` : une variable contient toujours une vraie valeur.
 
 
 ### `Block` — un bloc d'instructions
@@ -79,11 +91,18 @@ classDiagram
         name: string
         type: Type
     }
+    class ConditionStructure {
+        <<abstract>>
+    }
     class Movement {
         direction: Direction
+        unit: Unit
     }
     class Rotation {
         direction: RotationDirection
+    }
+    class SetSpeed {
+        unit: Unit
     }
     class E1["Expression"]
     class E2["Expression"]
@@ -95,8 +114,8 @@ classDiagram
     class E8["Expression"]
     class B1["Block"]
     class B2["Block"]
-    class B3["Block"]
     class V1["Variable"]
+    class F1["FunctionDecl"]
     <<abstract>> E1
     <<abstract>> E2
     <<abstract>> E3
@@ -110,8 +129,9 @@ classDiagram
     Statement <|-- VarDecl
     Variable <|-- VarDecl
     Statement <|-- Assignment
-    Statement <|-- Loop
-    Statement <|-- If
+    Statement <|-- ConditionStructure
+    ConditionStructure <|-- Loop
+    ConditionStructure <|-- If
     Statement <|-- Return
     Statement <|-- Movement
     Statement <|-- Rotation
@@ -121,15 +141,15 @@ classDiagram
     VarDecl *-- "0..1" E1 : initialValue
     Assignment *-- "1" E2 : value
     Assignment --> "1" V1 : variable
-    Loop *-- "1" E3 : condition
-    Loop *-- "1" B1 : body
-    If *-- "1" E4 : condition
-    If *-- "1" B2 : thenBlock
-    If *-- "0..1" B3 : elseBlock
-    Return *-- "0..1" E5 : value
-    Movement *-- "1" E6 : distance
-    Rotation *-- "1" E7 : angle
-    SetSpeed *-- "1" E8 : speed
+    ConditionStructure *-- "1" E3 : condition
+    ConditionStructure *-- "1" B1 : body
+    If *-- "0..1" B2 : elseBlock
+    Return *-- "0..1" E4 : value
+    Movement *-- "1" E5 : distance
+    Rotation *-- "1" E6 : angle
+    SetSpeed *-- "1" E7 : speed
+    FunctionCall --> "1" F1 : function
+    FunctionCall *-- "0..*" E8 : arguments
 ```
 
 ### Famille 1 — Créer et modifier une variable
@@ -149,17 +169,23 @@ Elle désigne une variable existante, et contient la nouvelle valeur.
 
 ### Famille 2 — Contrôler le déroulement du programme
 
+#### `ConditionStructure` — la catégorie « structure de contrôle »
+
+`Loop` et `If` ont la même forme : une **condition** (un calcul qui donne vrai ou faux) et un **corps** (un bloc d'instructions). Cette catégorie porte ces deux liens une seule fois, et `Loop` et `If` en héritent.
+
+Elles restent deux briques distinctes, car elles ne font pas la même chose à l'exécution.
+
 #### `Loop` — répéter tant qu'une condition est vraie
 
 Exemple : `loop count < 5 { … }`.
 
-Elle contient une condition (un calcul qui donne vrai ou faux) et un bloc à répéter.
+Elle exécute son corps **encore et encore**, tant que la condition est vraie.
 
 #### `If` — exécuter quelque chose seulement si une condition est vraie
 
 Exemple : `if distance < 10 { … } else { … }`.
 
-Elle contient une condition, un bloc « alors » obligatoire, et un bloc « sinon » facultatif, car on n'a pas toujours besoin d'un « sinon ».
+Elle exécute son corps **une seule fois**, si la condition est vraie. Elle a en plus un bloc « sinon » facultatif, car on n'a pas toujours besoin d'un « sinon ».
 
 #### `Return` — terminer une fonction
 
@@ -169,24 +195,27 @@ Exemple : `return distance * 2`.
 
 ### Famille 3 — Piloter le robot
 
+Les unités (mm, cm, m) ne sont pas des valeurs à part : elles appartiennent aux briques qui parlent au robot, c'est-à-dire `Movement`, `SetSpeed` et le capteur `GetDistance` (vue 3). On ne peut donc mettre une unité que là où elle a du sens : `Clock 30 in cm` ou `true in cm` sont impossibles.
+
 #### `Movement` — déplacer le robot
 
 Exemple : `Forward 30 in cm`.
 
-- Elle porte une direction (choisie dans la liste `Direction`) et contient une distance.
-- La distance est une valeur quelconque, pas seulement un nombre : `Forward dist - 25 in cm` est donc possible.
+- Elle porte une direction (choisie dans la liste `Direction`) et une unité (choisie dans la liste `Unit`), et contient une distance.
+- La distance est une valeur quelconque, pas seulement un nombre : dans `Forward dist - 25 in cm`, la distance est `dist - 25` et l'unité est `cm`.
 
 #### `Rotation` — faire tourner le robot sur lui-même
 
 Exemple : `Clock 90`.
 
-- Elle porte un sens (horaire ou anti-horaire) et contient un angle en degrés.
+- Elle porte un sens (horaire ou anti-horaire) et contient un angle, toujours en degrés.
+- Elle n'a pas d'unité : un angle en centimètres est impossible.
 
 #### `SetSpeed` — régler la vitesse
 
 Exemple : `setSpeed(150 in mm)`.
 
-- Elle contient la vitesse, c'est-à-dire la distance parcourue par seconde.
+- Elle contient la vitesse et porte une unité : la vitesse est la distance parcourue par seconde dans cette unité (ici 150 mm par seconde).
 
 ### Famille 4 — Appeler une fonction
 
@@ -197,7 +226,8 @@ Exemple : `square()`.
 - Un appel de fonction peut s'utiliser de deux façons :
   - seul sur une ligne, comme une instruction : `square()` ;
   - au milieu d'un calcul, quand la fonction renvoie une valeur : `var number x = double(3)`.
-- Elle appartient donc aux deux catégories, instruction et valeur. Son contenu est détaillé dans la vue 3.
+- Elle appartient donc aux deux catégories, instruction et valeur.
+- Elle désigne la fonction appelée et contient les valeurs qu'on lui donne (les « arguments »). Ces liens sont dessinés dans les schémas des vues 2 et 3.
 
 ---
 
@@ -222,23 +252,21 @@ classDiagram
     class Boolean {
         value: boolean
     }
-    class UnitExpr {
-        unit: Unit
-    }
     class SensorRead {
         <<abstract>>
+    }
+    class GetDistance {
+        unit: Unit
     }
     class E1["Expression"]
     class E2["Expression"]
     class E3["Expression"]
     class E4["Expression"]
-    class E5["Expression"]
     class V1["Variable"]
     <<abstract>> E1
     <<abstract>> E2
     <<abstract>> E3
     <<abstract>> E4
-    <<abstract>> E5
     <<abstract>> V1
 
     Expression <|-- Number
@@ -246,7 +274,6 @@ classDiagram
     Expression <|-- SensorRead
     Expression <|-- BinaryExpr
     Expression <|-- UnaryExpr
-    Expression <|-- UnitExpr
     Expression <|-- VarRef
     Expression <|-- FunctionCall
     SensorRead <|-- GetDistance
@@ -255,10 +282,9 @@ classDiagram
     BinaryExpr *-- "1" E1 : left
     BinaryExpr *-- "1" E2 : right
     UnaryExpr *-- "1" E3 : operand
-    UnitExpr *-- "1" E4 : value
     VarRef --> "1" V1 : variable
     FunctionCall --> "1" FunctionDecl : function
-    FunctionCall *-- "0..*" E5 : arguments
+    FunctionCall *-- "0..*" E4 : arguments
 ```
 
 ### Les valeurs simples
@@ -274,7 +300,7 @@ Ces briques ne contiennent rien d'autre : elles donnent directement une valeur.
 
 Elle regroupe les deux capteurs du robot :
 
-- `GetDistance` : la distance jusqu'à l'obstacle devant le robot (capteur à ultrasons) ;
+- `GetDistance` : la distance jusqu'à l'obstacle devant le robot. Elle porte l'unité dans laquelle on veut la mesure : `getDistance() in cm` ;
 - `GetTimestamp` : le temps écoulé depuis le démarrage du programme, en millisecondes.
 
 On utilise une catégorie pour ranger les capteurs ensemble. Cela permettra d'en ajouter un nouveau facilement si besoin.
@@ -295,12 +321,6 @@ Exemples : `count + 1`, `count < 5`, `ready and safe`.
 Exemples : `not ready` (le contraire d'un vrai/faux), `-distance` (l'opposé d'un nombre).
 
 - Elle contient une seule valeur et porte l'opération choisie dans la liste `UnaryOperator`.
-
-#### `UnitExpr` — une valeur avec son unité
-
-Exemples : `150 in mm`, `dist - 25 in cm`, `getDistance() in cm`.
-
-Elle contient une valeur et porte une unité choisie dans la liste `Unit`.
 
 ### Les renvois vers une autre partie du programme
 
@@ -328,6 +348,11 @@ Exemple : `double(3)`.
 classDiagram
     direction LR
     class Type {
+        <<enumeration>>
+        NUMBER
+        BOOLEAN
+    }
+    class ReturnType {
         <<enumeration>>
         NUMBER
         BOOLEAN
@@ -375,8 +400,9 @@ classDiagram
 
 | Liste | Choix possibles | Explication |
 |---|---|---|
-| `Type` | `NUMBER`, `BOOLEAN`, `VOID` | Le genre de valeur : un nombre, un vrai/faux, ou « rien ». `VOID` ne sert qu'aux fonctions qui ne renvoient rien. |
-| `Unit` | `MM`, `CM`, `M` | Les unités de distance. |
+| `Type` | `NUMBER`, `BOOLEAN` | Le genre de valeur d'une variable ou d'un paramètre : un nombre ou un vrai/faux. |
+| `ReturnType` | `NUMBER`, `BOOLEAN`, `VOID` | Ce que renvoie une fonction : un nombre, un vrai/faux, ou « rien » (`VOID`). Seules les fonctions peuvent être `VOID`. |
+| `Unit` | `MM`, `CM`, `M` | Les unités de distance, utilisées par `Movement`, `SetSpeed` et `GetDistance`. |
 | `Direction` | `FORWARD`, `BACKWARD`, `LEFT`, `RIGHT` | Avant, arrière, et les deux côtés : le sujet demande les déplacements latéraux, que les roues du robot permettent. |
 | `RotationDirection` | `CLOCK`, `ANTICLOCK` | Sens des aiguilles d'une montre, ou sens inverse. |
 | `BinaryOperator` | `PLUS`, `MINUS`, `TIMES`, `DIVIDE` | Les quatre opérations de calcul. |
@@ -406,42 +432,44 @@ Comment le lire :
 
 ```
 (* Structure du programme *)
-Program        ::= functions: FunctionDecl*
-FunctionDecl   ::= name: string  returnType: Type  parameters: Parameter*  body: Block
-Parameter      ::= name: string  type: Type
-Block          ::= statements: Statement*
-Variable       ::= Parameter | VarDecl
+Program          ::= entry: EntryFunction  functions: FunctionDecl*
+EntryFunction    ::= body: Block
+FunctionDecl     ::= name: string  returnType: ReturnType  parameters: Parameter*  body: Block
+Parameter        ::= name: string  type: Type
+Block            ::= statements: Statement*
+Variable         ::= Parameter | VarDecl
 
 (* Instructions *)
-Statement      ::= VarDecl | Assignment | Loop | If | Return
-                 | Movement | Rotation | SetSpeed | FunctionCall
+Statement        ::= VarDecl | Assignment | ConditionStructure | Return
+                   | Movement | Rotation | SetSpeed | FunctionCall
 
-VarDecl        ::= name: string  type: Type  initialValue: Expression?
-Assignment     ::= variable: ->Variable  value: Expression
-Loop           ::= condition: Expression  body: Block
-If             ::= condition: Expression  thenBlock: Block  elseBlock: Block?
-Return         ::= value: Expression?
-Movement       ::= direction: Direction  distance: Expression
-Rotation       ::= direction: RotationDirection  angle: Expression
-SetSpeed       ::= speed: Expression
+VarDecl          ::= name: string  type: Type  initialValue: Expression?
+Assignment       ::= variable: ->Variable  value: Expression
+ConditionStructure ::= Loop | If    (* les deux ont : condition: Expression  body: Block *)
+Loop             ::= condition: Expression  body: Block
+If               ::= condition: Expression  body: Block  elseBlock: Block?
+Return           ::= value: Expression?
+Movement         ::= direction: Direction  distance: Expression  unit: Unit
+Rotation         ::= direction: RotationDirection  angle: Expression
+SetSpeed         ::= speed: Expression  unit: Unit
 
 (* Valeurs et calculs *)
-Expression     ::= Number | Boolean | SensorRead | BinaryExpr | UnaryExpr
-                 | UnitExpr | VarRef | FunctionCall
+Expression       ::= Number | Boolean | SensorRead | BinaryExpr | UnaryExpr
+                   | VarRef | FunctionCall
 
-Number         ::= value: number
-Boolean        ::= value: boolean
-SensorRead     ::= GetDistance | GetTimestamp
-GetDistance    ::= ε
-GetTimestamp   ::= ε
-BinaryExpr     ::= left: Expression  operator: BinaryOperator  right: Expression
-UnaryExpr      ::= operator: UnaryOperator  operand: Expression
-UnitExpr       ::= value: Expression  unit: Unit
-VarRef         ::= variable: ->Variable
-FunctionCall   ::= function: ->FunctionDecl  arguments: Expression*
+Number           ::= value: number
+Boolean          ::= value: boolean
+SensorRead       ::= GetDistance | GetTimestamp
+GetDistance      ::= unit: Unit
+GetTimestamp     ::= ε
+BinaryExpr       ::= left: Expression  operator: BinaryOperator  right: Expression
+UnaryExpr        ::= operator: UnaryOperator  operand: Expression
+VarRef           ::= variable: ->Variable
+FunctionCall     ::= function: ->FunctionDecl  arguments: Expression*
 
 (* Listes de choix *)
-Type              ::= NUMBER | BOOLEAN | VOID
+Type              ::= NUMBER | BOOLEAN
+ReturnType        ::= NUMBER | BOOLEAN | VOID
 Unit              ::= MM | CM | M
 Direction         ::= FORWARD | BACKWARD | LEFT | RIGHT
 RotationDirection ::= CLOCK | ANTICLOCK
@@ -485,11 +513,10 @@ let void square(){
 
 ```
 Program
-├─ functions: FunctionDecl  name="entry", returnType=VOID
+├─ entry: EntryFunction                                  let void entry () { … }
 │  └─ body: Block
-│     ├─ SetSpeed                                        setSpeed(150 in mm)
-│     │  └─ speed: UnitExpr  unit=MM
-│     │     └─ value: Number  value=150
+│     ├─ SetSpeed  unit=MM                               setSpeed(150 in mm)
+│     │  └─ speed: Number  value=150
 │     ├─ VarDecl  name="count", type=NUMBER              var number count = 0
 │     │  └─ initialValue: Number  value=0
 │     └─ Loop                                            loop count < 5 { … }
@@ -508,24 +535,20 @@ Program
 │
 └─ functions: FunctionDecl  name="square", returnType=VOID
    └─ body: Block
-      ├─ Movement  direction=FORWARD                     Forward 30 in cm
-      │  └─ distance: UnitExpr  unit=CM
-      │     └─ value: Number  value=30
+      ├─ Movement  direction=FORWARD, unit=CM            Forward 30 in cm
+      │  └─ distance: Number  value=30
       ├─ Rotation  direction=CLOCK                       Clock 90
       │  └─ angle: Number  value=90
-      ├─ Movement  direction=FORWARD                     Forward 300 in mm
-      │  └─ distance: UnitExpr  unit=MM
-      │     └─ value: Number  value=300
+      ├─ Movement  direction=FORWARD, unit=MM            Forward 300 in mm
+      │  └─ distance: Number  value=300
       ├─ Rotation  direction=CLOCK                       Clock 90
       │  └─ angle: Number  value=90
-      ├─ Movement  direction=FORWARD                     Forward 30 in cm
-      │  └─ distance: UnitExpr  unit=CM
-      │     └─ value: Number  value=30
+      ├─ Movement  direction=FORWARD, unit=CM            Forward 30 in cm
+      │  └─ distance: Number  value=30
       ├─ Rotation  direction=CLOCK                       Clock 90
       │  └─ angle: Number  value=90
-      ├─ Movement  direction=FORWARD                     Forward 300 in mm
-      │  └─ distance: UnitExpr  unit=MM
-      │     └─ value: Number  value=300
+      ├─ Movement  direction=FORWARD, unit=MM            Forward 300 in mm
+      │  └─ distance: Number  value=300
       └─ Rotation  direction=CLOCK                       Clock 90
          └─ angle: Number  value=90
 ```
@@ -534,4 +557,4 @@ Program
 
 - Le commentaire `// distance per second…` n'apparaît pas dans l'arbre : c'est normal, il ne change rien au programme.
 - `square()` désigne la fonction `square`, déclarée *après* `entry` : l'ordre des fonctions dans le fichier n'a pas d'importance.
-- `Clock 90` n'a pas d'unité : l'angle est un simple nombre, en degrés (choix n° 5).
+- `Clock 90` n'a pas d'unité : l'angle est un simple nombre, toujours en degrés.
