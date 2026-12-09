@@ -246,10 +246,10 @@ classDiagram
     class UnaryExpr {
         operator: UnaryOperator
     }
-    class Number {
+    class NumberLiteral {
         value: number
     }
-    class Boolean {
+    class BooleanLiteral {
         value: boolean
     }
     class SensorRead {
@@ -269,8 +269,8 @@ classDiagram
     <<abstract>> E4
     <<abstract>> V1
 
-    Expression <|-- Number
-    Expression <|-- Boolean
+    Expression <|-- NumberLiteral
+    Expression <|-- BooleanLiteral
     Expression <|-- SensorRead
     Expression <|-- BinaryExpr
     Expression <|-- UnaryExpr
@@ -291,10 +291,10 @@ classDiagram
 
 Ces briques ne contiennent rien d'autre : elles donnent directement une valeur.
 
-#### `Number` et `Boolean` — les valeurs écrites en dur
+#### `NumberLiteral` et `BooleanLiteral` — les valeurs écrites en dur
 
-- `Number` : un nombre écrit directement dans le programme, comme `150` ou `0`.
-- `Boolean` : `true` (vrai) ou `false` (faux), écrit directement.
+- `NumberLiteral` : un nombre écrit directement dans le programme, comme `150` ou `0`.
+- `BooleanLiteral` : `true` (vrai) ou `false` (faux), écrit directement.
 
 #### `SensorRead` — la catégorie « lecture de capteur »
 
@@ -454,11 +454,11 @@ Rotation         ::= direction: RotationDirection  angle: Expression
 SetSpeed         ::= speed: Expression  unit: Unit
 
 (* Valeurs et calculs *)
-Expression       ::= Number | Boolean | SensorRead | BinaryExpr | UnaryExpr
+Expression       ::= NumberLiteral | BooleanLiteral | SensorRead | BinaryExpr | UnaryExpr
                    | VarRef | FunctionCall
 
-Number           ::= value: number
-Boolean          ::= value: boolean
+NumberLiteral    ::= value: number
+BooleanLiteral   ::= value: boolean
 SensorRead       ::= GetDistance | GetTimestamp
 GetDistance      ::= unit: Unit
 GetTimestamp     ::= ε
@@ -516,19 +516,19 @@ Program
 ├─ entry: EntryFunction                                  let void entry () { … }
 │  └─ body: Block
 │     ├─ SetSpeed  unit=MM                               setSpeed(150 in mm)
-│     │  └─ speed: Number  value=150
+│     │  └─ speed: NumberLiteral  value=150
 │     ├─ VarDecl  name="count", type=NUMBER              var number count = 0
-│     │  └─ initialValue: Number  value=0
+│     │  └─ initialValue: NumberLiteral  value=0
 │     └─ Loop                                            loop count < 5 { … }
 │        ├─ condition: BinaryExpr  operator=LESS
 │        │  ├─ left: VarRef ──► VarDecl "count"
-│        │  └─ right: Number  value=5
+│        │  └─ right: NumberLiteral  value=5
 │        └─ body: Block
 │           ├─ Assignment                                count = count + 1
 │           │  ├─ variable ──► VarDecl "count"
 │           │  └─ value: BinaryExpr  operator=PLUS
 │           │     ├─ left: VarRef ──► VarDecl "count"
-│           │     └─ right: Number  value=1
+│           │     └─ right: NumberLiteral  value=1
 │           └─ FunctionCall                              square()
 │              ├─ function ──► FunctionDecl "square"
 │              └─ arguments: (aucun)
@@ -536,21 +536,21 @@ Program
 └─ functions: FunctionDecl  name="square", returnType=VOID
    └─ body: Block
       ├─ Movement  direction=FORWARD, unit=CM            Forward 30 in cm
-      │  └─ distance: Number  value=30
+      │  └─ distance: NumberLiteral  value=30
       ├─ Rotation  direction=CLOCK                       Clock 90
-      │  └─ angle: Number  value=90
+      │  └─ angle: NumberLiteral  value=90
       ├─ Movement  direction=FORWARD, unit=MM            Forward 300 in mm
-      │  └─ distance: Number  value=300
+      │  └─ distance: NumberLiteral  value=300
       ├─ Rotation  direction=CLOCK                       Clock 90
-      │  └─ angle: Number  value=90
+      │  └─ angle: NumberLiteral  value=90
       ├─ Movement  direction=FORWARD, unit=CM            Forward 30 in cm
-      │  └─ distance: Number  value=30
+      │  └─ distance: NumberLiteral  value=30
       ├─ Rotation  direction=CLOCK                       Clock 90
-      │  └─ angle: Number  value=90
+      │  └─ angle: NumberLiteral  value=90
       ├─ Movement  direction=FORWARD, unit=MM            Forward 300 in mm
-      │  └─ distance: Number  value=300
+      │  └─ distance: NumberLiteral  value=300
       └─ Rotation  direction=CLOCK                       Clock 90
-         └─ angle: Number  value=90
+         └─ angle: NumberLiteral  value=90
 ```
 
 **Résultat :** chaque ligne du programme trouve sa brique.
@@ -558,3 +558,28 @@ Program
 - Le commentaire `// distance per second…` n'apparaît pas dans l'arbre : c'est normal, il ne change rien au programme.
 - `square()` désigne la fonction `square`, déclarée *après* `entry` : l'ordre des fonctions dans le fichier n'a pas d'importance.
 - `Clock 90` n'a pas d'unité : l'angle est un simple nombre, toujours en degrés.
+
+---
+
+## Ajustements faits en partie 2 (grammaire Langium)
+
+Le métamodèle est traduit tel quel dans `dsl/src/language/robo-ml.langium`, à trois ajustements près :
+
+| Changement | Raison |
+|---|---|
+| `Number` → `NumberLiteral`, `Boolean` → `BooleanLiteral` | Langium génère du TypeScript : `Number` et `Boolean` entreraient en conflit avec les types natifs de JavaScript. |
+| Les listes de choix prennent le mot écrit dans le programme (`'+'` au lieu de `PLUS`, `'cm'` au lieu de `CM`, `'Forward'` au lieu de `FORWARD`…) | La valeur stockée dans l'arbre est directement le symbole lu : aucune table de correspondance à maintenir. |
+| `Statement` liste `Loop` et `If` au lieu de `ConditionStructure` | Langium demande de nommer les briques concrètes dans une union. `ConditionStructure` existe toujours : `Loop` et `If` en héritent. |
+
+### Choix de syntaxe concrète
+
+- Le mot `in` devant une unité est facultatif pour `Movement` et `SetSpeed` : `setSpeed(150 in mm)` et `setSpeed(200 mm)` (les deux formes du sujet) sont acceptées.
+- `getDistance() in cm` garde son unité obligatoire. Pour l'utiliser directement dans un déplacement, il faut des parenthèses : `Forward (getDistance() in cm) in cm`.
+- Priorité des opérateurs, de la plus faible à la plus forte : `or`, `and`, comparaisons, `+ -`, `* /`, `not` et `-` unaire.
+- La règle `Program` impose exactement une fonction `entry`, placée n'importe où parmi les autres fonctions.
+
+### Règles de validation (`robo-ml-validator.ts`)
+
+1. **Erreur** : un appel de fonction doit donner autant d'arguments que la fonction a de paramètres.
+2. **Erreur** : une fonction `void` (et `entry`) ne renvoie pas de valeur ; une fonction `number`/`boolean` doit renvoyer une valeur.
+3. **Avertissement** : les noms de fonctions, variables et paramètres doivent être en camelCase.

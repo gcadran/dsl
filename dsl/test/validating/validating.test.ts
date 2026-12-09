@@ -1,66 +1,68 @@
 import { beforeAll, describe, expect, test } from "vitest";
 import { EmptyFileSystem, type LangiumDocument } from "langium";
-import { expandToString as s } from "langium/generate";
 import { parseHelper } from "langium/test";
+import * as fs from "node:fs";
 import type { Diagnostic } from "vscode-languageserver-types";
 import { createRoboMlServices } from "../../src/language/robo-ml-module.js";
-import { Model, isModel } from "../../src/language/generated/ast.js";
+import { Program } from "../../src/language/generated/ast.js";
 
 let services: ReturnType<typeof createRoboMlServices>;
-let parse:    ReturnType<typeof parseHelper<Model>>;
-let document: LangiumDocument<Model> | undefined;
+let parse:    (input: string) => Promise<LangiumDocument<Program>>;
 
 beforeAll(async () => {
     services = createRoboMlServices(EmptyFileSystem);
-    const doParse = parseHelper<Model>(services.RoboMl);
+    const doParse = parseHelper<Program>(services.RoboMl);
     parse = (input: string) => doParse(input, { validation: true });
-
-    // activate the following if your linking test requires elements from a built-in library, for example
-    // await services.shared.workspace.WorkspaceManager.initializeWorkspace([]);
 });
 
-describe('Validating', () => {
-  
-    test('check no errors', async () => {
-        document = await parse(`
-            person Langium
-        `);
-
-        expect(
-            // here we first check for validity of the parsed document object by means of the reusable function
-            //  'checkDocumentValid()' to sort out (critical) typos first,
-            // and then evaluate the diagnostics by converting them into human readable strings;
-            // note that 'toHaveLength()' works for arrays and strings alike ;-)
-            checkDocumentValid(document) || document?.diagnostics?.map(diagnosticToString)?.join('\n')
-        ).toHaveLength(0);
-    });
-
-    test('check capital letter validation', async () => {
-        document = await parse(`
-            person langium
-        `);
-
-        expect(
-            checkDocumentValid(document) || document?.diagnostics?.map(diagnosticToString)?.join('\n')
-        ).toEqual(
-            // 'expect.stringContaining()' makes our test robust against future additions of further validation rules
-            expect.stringContaining(s`
-                [1:19..1:26]: Person name should start with a capital.
-            `)
-        );
-    });
-});
-
-function checkDocumentValid(document: LangiumDocument): string | undefined {
-    return document.parseResult.parserErrors.length && s`
-        Parser errors:
-          ${document.parseResult.parserErrors.map(e => e.message).join('\n  ')}
-    `
-        || document.parseResult.value === undefined && `ParseResult is 'undefined'.`
-        || !isModel(document.parseResult.value) && `Root AST object is a ${document.parseResult.value.$type}, expected a '${Model}'.`
-        || undefined;
+async function diagnosticsOf(input: string): Promise<string[]> {
+    const document = await parse(input);
+    expect(document.parseResult.parserErrors).toHaveLength(0);
+    return (document.diagnostics ?? []).map(diagnosticToString);
 }
 
+describe('Validating', () => {
+
+    test('the examples of the subject have no diagnostics', async () => {
+        expect(await diagnosticsOf(fs.readFileSync('examples/square.rob', 'utf-8'))).toEqual([]);
+        expect(await diagnosticsOf(fs.readFileSync('examples/obstacle.rob', 'utf-8'))).toEqual([]);
+    });
+
+    test('rule 1: wrong number of arguments', async () => {
+        expect(await diagnosticsOf(`
+            let void entry () { walk(1, 2) }
+            let void walk(number d) { Forward d in cm }
+        `)).toEqual([
+            "error: La fonction 'walk' attend 1 argument(s), mais 2 ont été donné(s)."
+        ]);
+    });
+
+    test('rule 2: returns must match the return type', async () => {
+        expect(await diagnosticsOf(`
+            let void entry () { return 1 }
+            let void stop() { return true }
+            let number twice(number x) { Forward x in cm }
+            let number half(number x) { return }
+        `)).toEqual([
+            "error: La fonction 'entry' est 'void' : elle ne peut pas renvoyer de valeur.",
+            "error: La fonction 'stop' est 'void' : elle ne peut pas renvoyer de valeur.",
+            "error: La fonction 'twice' doit renvoyer une valeur de type 'number'.",
+            "error: La fonction 'half' doit renvoyer une valeur de type 'number'.",
+        ]);
+    });
+
+    test('rule 3: names should be in camelCase', async () => {
+        expect(await diagnosticsOf(`
+            let void entry () { var number My_Count = 0 }
+            let void Turn(number Angle) { Clock Angle }
+        `)).toEqual([
+            "warning: Le nom 'My_Count' devrait être en camelCase (ex. : maVariable).",
+            "warning: Le nom 'Angle' devrait être en camelCase (ex. : maVariable).",
+            "warning: Le nom 'Turn' devrait être en camelCase (ex. : maVariable).",
+        ]);
+    });
+});
+
 function diagnosticToString(d: Diagnostic) {
-    return `[${d.range.start.line}:${d.range.start.character}..${d.range.end.line}:${d.range.end.character}]: ${d.message}`;
+    return `${d.severity === 1 ? 'error' : 'warning'}: ${d.message}`;
 }
