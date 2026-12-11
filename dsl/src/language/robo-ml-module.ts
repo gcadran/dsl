@@ -2,6 +2,7 @@ import { type Module, inject } from 'langium';
 import { createDefaultModule, createDefaultSharedModule, type DefaultSharedModuleContext, type LangiumServices, type LangiumSharedServices, type PartialLangiumServices } from 'langium/lsp';
 import { RoboMlGeneratedModule, RoboMlGeneratedSharedModule } from './generated/module.js';
 import { RoboMlValidator, registerValidationChecks } from './robo-ml-validator.js';
+import { RoboMlAcceptWeaver } from '../semantics/robo-ml-accept-weaver.js';
 
 /**
  * Declaration of custom services - add your own service classes here.
@@ -9,6 +10,9 @@ import { RoboMlValidator, registerValidationChecks } from './robo-ml-validator.j
 export type RoboMlAddedServices = {
     validation: {
         RoboMlValidator: RoboMlValidator
+    },
+    visitors: {
+        RoboMlAcceptWeaver: RoboMlAcceptWeaver
     }
 }
 
@@ -26,6 +30,9 @@ export type RoboMlServices = LangiumServices & RoboMlAddedServices
 export const RoboMlModule: Module<RoboMlServices, PartialLangiumServices & RoboMlAddedServices> = {
     validation: {
         RoboMlValidator: () => new RoboMlValidator()
+    },
+    visitors: {
+        RoboMlAcceptWeaver: (services) => new RoboMlAcceptWeaver(services)
     }
 };
 
@@ -59,6 +66,7 @@ export function createRoboMlServices(context: DefaultSharedModuleContext): {
     );
     shared.ServiceRegistry.register(RoboMl);
     registerValidationChecks(RoboMl);
+    RoboMl.visitors.RoboMlAcceptWeaver; // instancie le tisseur qui ajoute `accept` aux noeuds
     if (!context.connection) {
         // We don't run inside a language server
         // Therefore, initialize the configuration provider instantly

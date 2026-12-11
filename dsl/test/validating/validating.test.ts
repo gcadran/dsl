@@ -28,6 +28,11 @@ describe('Validating', () => {
         expect(await diagnosticsOf(fs.readFileSync('examples/obstacle.rob', 'utf-8'))).toEqual([]);
     });
 
+    test('incomplete code does not crash the validator', async () => {
+        const document = await parse('let void entry () { } let number f(');
+        expect((document.diagnostics ?? []).map(d => d.message).join()).not.toContain('Root node must be an AstNode');
+    });
+
     test('rule 1: wrong number of arguments', async () => {
         expect(await diagnosticsOf(`
             let void entry () { walk(1, 2) }

@@ -84,7 +84,7 @@ export class RoboMlValidator {
     /** Règle 2 bis (erreur) : si la fonction est 'void', elle ne renvoie rien. */
     checkEntryReturns(entry: EntryFunction, accept: ValidationAcceptor): void {
         for (const ret of collectReturns(entry).filter(r => r.value)) {
-            accept('error', `La fonction 'entry' est 'void' : elle ne peut pas renvoyer de valeur.`,
+            accept('error', `La fonction est 'void' : elle ne peut pas renvoyer de valeur.`,
                 { node: ret, property: 'value' });
         }
     }
@@ -100,7 +100,8 @@ export class RoboMlValidator {
 }
 
 function collectReturns(fn: FunctionDecl | EntryFunction): Return[] {
-    return AstUtils.streamAllContents(fn.body).filter(isReturn).toArray();
+    // pendant la frappe, le corps de la fonction peut ne pas encore exister
+    return fn.body ? AstUtils.streamAllContents(fn.body).filter(isReturn).toArray() : [];
 }
 
 /**

@@ -1,22 +1,76 @@
 <!DOCTYPE html>
 <html>
+    <head>
+        <meta charset='utf-8'>
+        <!-- Page & Monaco styling -->
+        <link href="static/styles.css" rel="stylesheet"/>
+        <title>RoboML in Langium</title>
+    </head>
+    <body>
+        <main>
+            <h1>RoboML in Langium</h1>
+            <div id="buttons">
+                <input class="build" disabled type="button" value="Parse and Validate" onclick="window.validate()">
+                <input class="build" disabled type="button" value="Execute Simulation" onclick="window.execute()">
+                <input class="build" disabled type="button" value="Restart Simulation" onclick="window.resetSimulation()">
+                <input class="build" disabled type="button" value="Clear Data" onclick="window.clearSimulation()">
+            </div>
 
-<head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Langium Web</title>
-    <link href="./static/styles.css" rel="stylesheet"/>
-</head>
+            <div id="page-wrapper">
+                <div class="editor">
+                    <div class="wrapper">
+                        <!-- Monaco Root -->
+                        <div id="monaco-editor-root"></div>
+                    </div>
+                </div>
+                <div class="simulator" id="simulator-wrapper">
+                    <canvas id="simulator"></canvas>
+                </div>
+            </div>
 
-<body>
-    <div style="padding: 5px">
-        <h1>RoboML in Langium</h1>
-        Please select which grammar definition you want to use with monaco-editor:
-        <br>
-        <a href="./static/monacoClassic.html">RoboML + Monarch (Classic monaco-editor config)</a>
-        <br>
-        <a href="./static/monacoExtended.html">RoboML + Textmate (Extended Vscode Extension Config)</a>
-    </div>
-</body>
+            <div id="errorModal" class="modal">
+                <!-- Modal content -->
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <span class="close">&times;</span>
+                        <h2>RoboML errors</h2>
+                    </div>
+                    <div class="modal-body"></div>
+                </div>
+            </div>
 
+            <div id="validModal" class="modal">
+                <!-- Modal content -->
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <span class="close">&times;</span>
+                        <h2>RoboML validation</h2>
+                    </div>
+                    <div class="modal-body">
+                        Your program is valid.
+                    </div>
+                </div>
+            </div>
+            
+            <footer>
+                <p style="font-style:italic">Powered by</p>
+                <img width="125" src="https://langium.org/assets/langium_logo_w_nib.svg" alt="Langium">
+            </footer>
+    </main>
+    </body>
+    <script type="module">
+        // vite is used to resolve the included TypeScript files
+        import './src/web/lib/block'
+        import './src/web/lib/robot'
+        import './src/web/lib/wall'
+        import './src/web/lib/sketch'
+        import { configureMonacoWorkers } from './src/setupCommon';
+        import { executeClassic } from './src/setupClassic';
+        import { setup } from './src/web/setup';
+
+        configureMonacoWorkers();
+        // once the editor is started, connect the buttons to the language server
+        const wrapper = await executeClassic(document.getElementById('monaco-editor-root'));
+        setup(wrapper.getLanguageClient(), wrapper.getModel().uri.toString());
+    </script>
 </html>
