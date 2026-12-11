@@ -573,7 +573,7 @@ Le métamodèle est traduit tel quel dans `dsl/src/language/robo-ml.langium`, à
 
 ### Choix de syntaxe concrète
 
-- Le mot `in` devant une unité est facultatif pour `Movement` et `SetSpeed` : `setSpeed(150 in mm)` et `setSpeed(200 mm)` (les deux formes du sujet) sont acceptées.
+- Le mot `in` devant une unité est obligatoire partout : `Forward 30 in cm`, `setSpeed(150 in mm)`, `getDistance() in cm`. Le second exemple du sujet (`setSpeed(200 mm)`) s'écrit donc `setSpeed(200 in mm)`.
 - `getDistance() in cm` garde son unité obligatoire. Pour l'utiliser directement dans un déplacement, il faut des parenthèses : `Forward (getDistance() in cm) in cm`.
 - Priorité des opérateurs, de la plus faible à la plus forte : `or`, `and`, comparaisons, `+ -`, `* /`, `not` et `-` unaire.
 - La règle `Program` impose exactement une fonction `entry`, placée n'importe où parmi les autres fonctions.
@@ -581,5 +581,5 @@ Le métamodèle est traduit tel quel dans `dsl/src/language/robo-ml.langium`, à
 ### Règles de validation (`robo-ml-validator.ts`)
 
 1. **Erreur** : un appel de fonction doit donner autant d'arguments que la fonction a de paramètres.
-2. **Erreur** : une fonction `void` (et `entry`) ne renvoie pas de valeur ; une fonction `number`/`boolean` doit renvoyer une valeur.
+2. **Erreur** : une fonction `void` (et `entry`) ne renvoie pas de valeur ; une fonction `number`/`boolean` doit renvoyer une valeur, et du bon type (`return true` est refusé dans une fonction `number`).
 3. **Avertissement** : les noms de fonctions, variables et paramètres doivent être en camelCase.

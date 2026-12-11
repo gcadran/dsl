@@ -51,6 +51,20 @@ describe('Validating', () => {
         ]);
     });
 
+    test('rule 2: the returned value must have the declared type', async () => {
+        expect(await diagnosticsOf(`
+            let void entry () { }
+            let number double(number x) { return true }
+            let boolean isFar(number d) { return d * 2 }
+            let number triple(number x) { return x * 3 }
+            let boolean isNear(number d) { return d < 10 and not isFar(d) }
+            let number again(number x) { return triple(x) }
+        `)).toEqual([
+            "error: La fonction 'double' doit renvoyer une valeur de type 'number', pas 'boolean'.",
+            "error: La fonction 'isFar' doit renvoyer une valeur de type 'boolean', pas 'number'.",
+        ]);
+    });
+
     test('rule 3: names should be in camelCase', async () => {
         expect(await diagnosticsOf(`
             let void entry () { var number My_Count = 0 }

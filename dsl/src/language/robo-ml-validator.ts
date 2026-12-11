@@ -1,13 +1,18 @@
 import { AstUtils, type ValidationAcceptor, type ValidationChecks } from 'langium';
 import {
     isReturn,
+    type BinaryExpr,
     type EntryFunction,
+    type Expression,
     type FunctionCall,
     type FunctionDecl,
     type Parameter,
     type Return,
+    type ReturnType,
     type RoboMlAstType,
+    type UnaryExpr,
     type VarDecl,
+    type VarRef,
 } from './generated/ast.js';
 import type { RoboMlServices } from './robo-ml-module.js';
 
@@ -62,13 +67,21 @@ export class RoboMlValidator {
             accept('error', `La fonction '${fn.name}' doit renvoyer une valeur de type '${fn.returnType}'.`,
                 { node: fn, property: 'name' });
         }
-        for (const ret of returns.filter(r => !r.value)) {
-            accept('error', `La fonction '${fn.name}' doit renvoyer une valeur de type '${fn.returnType}'.`,
-                { node: ret });
+        for (const ret of returns) {
+            if (!ret.value) {
+                accept('error', `La fonction '${fn.name}' doit renvoyer une valeur de type '${fn.returnType}'.`,
+                    { node: ret });
+                continue;
+            }
+            const actual = typeOf(ret.value);
+            if (actual !== fn.returnType) {
+                accept('error', `La fonction '${fn.name}' doit renvoyer une valeur de type '${fn.returnType}', pas '${actual}'.`,
+                    { node: ret, property: 'value' });
+            }
         }
     }
 
-    /** Règle 2 bis (erreur) : la fonction d'entrée est 'void', elle ne renvoie rien. */
+    /** Règle 2 bis (erreur) : si la fonction est 'void', elle ne renvoie rien. */
     checkEntryReturns(entry: EntryFunction, accept: ValidationAcceptor): void {
         for (const ret of collectReturns(entry).filter(r => r.value)) {
             accept('error', `La fonction 'entry' est 'void' : elle ne peut pas renvoyer de valeur.`,
@@ -88,4 +101,28 @@ export class RoboMlValidator {
 
 function collectReturns(fn: FunctionDecl | EntryFunction): Return[] {
     return AstUtils.streamAllContents(fn.body).filter(isReturn).toArray();
+}
+
+/**
+ * Type d'une expression, déduit de la brique qui la compose.
+ * Renvoie undefined quand on ne peut pas le savoir (référence non résolue).
+ */
+function typeOf(expr: Expression): ReturnType | undefined {
+    switch (expr.$type) {
+        case 'NumberLiteral':
+        case 'GetDistance':
+        case 'GetTimestamp':
+            return 'number';
+        case 'BooleanLiteral':
+            return 'boolean';
+        case 'BinaryExpr':
+            return ['+', '-', '*', '/'].includes((expr as BinaryExpr).operator) ? 'number' : 'boolean';
+        case 'UnaryExpr':
+            return (expr as UnaryExpr).operator === '-' ? 'number' : 'boolean';
+        case 'VarRef':
+            return (expr as VarRef).variable.ref?.type;
+        case 'FunctionCall':
+            return (expr as FunctionCall).function.ref?.returnType;
+    }
+    return undefined;
 }

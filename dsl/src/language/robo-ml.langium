@@ -35,8 +35,7 @@ type Variable = Parameter | VarDecl
 
 // ---- Vue 2 : instructions -------------------------------------------
 
-// Loop et If héritent de ConditionStructure (voir plus bas) ; Langium
-// demande de les lister eux-mêmes dans l'union.
+// Loop et If héritent de ConditionStructure (voir plus bas)
 type Statement = VarDecl | Assignment | Loop | If | Return
                | Movement | Rotation | SetSpeed | FunctionCall
 
@@ -56,7 +55,8 @@ interface ConditionStructure {
     body: Block
 }
 
-interface Loop extends ConditionStructure {}
+interface Loop extends ConditionStructure {
+}
 
 interface If extends ConditionStructure {
     elseBlock?: Block
@@ -106,7 +106,8 @@ interface GetDistance {
     unit: Unit
 }
 
-interface GetTimestamp {}
+interface GetTimestamp {
+}
 
 interface BinaryExpr {
     left: Expression
@@ -126,15 +127,15 @@ interface VarRef {
 // ---- Vue 4 : listes de choix ----------------------------------------
 // Chaque valeur est directement le mot écrit dans le programme.
 
-type Type              = 'number' | 'boolean'
-type ReturnType        = 'number' | 'boolean' | 'void'
-type Unit              = 'mm' | 'cm' | 'm'
-type Direction         = 'Forward' | 'Backward' | 'Left' | 'Right'
+type Type = 'number' | 'boolean'
+type ReturnType = 'number' | 'boolean' | 'void'
+type Unit = 'mm' | 'cm' | 'm'
+type Direction = 'Forward' | 'Backward' | 'Left' | 'Right'
 type RotationDirection = 'Clock' | 'Anticlock'
-type BinaryOperator    = '+' | '-' | '*' | '/'
+type BinaryOperator = '+' | '-' | '*' | '/'
                        | '<' | '<=' | '>' | '>=' | '==' | '!='
                        | 'and' | 'or'
-type UnaryOperator     = 'not' | '-'
+type UnaryOperator = 'not' | '-'
 
 
 // =====================================================================
@@ -182,17 +183,17 @@ If returns If:
 Return returns Return:
     {Return} 'return' value=Expression?;
 
-// Le mot « in » est facultatif : « Forward 30 in cm » ou « Forward 30 cm ».
+// Le mot "in" devant l'unité est obligatoire : "Forward 30 in cm".
 Movement returns Movement:
     direction=('Forward' | 'Backward' | 'Left' | 'Right')
-    distance=Expression 'in'? unit=('mm' | 'cm' | 'm');
+    distance=Expression 'in' unit=('mm' | 'cm' | 'm');
 
-// L'angle est toujours en degrés : pas d'unité.
+// L'angle est toujours en degrés et sans unité.
 Rotation returns Rotation:
     direction=('Clock' | 'Anticlock') angle=Expression;
 
 SetSpeed returns SetSpeed:
-    'setSpeed' '(' speed=Expression 'in'? unit=('mm' | 'cm' | 'm') ')';
+    'setSpeed' '(' speed=Expression 'in' unit=('mm' | 'cm' | 'm') ')';
 
 FunctionCall returns FunctionCall:
     function=[FunctionDecl:ID] '(' (arguments+=Expression (',' arguments+=Expression)*)? ')';

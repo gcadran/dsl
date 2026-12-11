@@ -5,9 +5,10 @@ let void entry () {
 }
 
 let number double(number x) {
-    Forward x in cm                   // aucun return : erreur
+    Forward x in cm 
+    return true        // double renvoie un number, pas un boolean : erreur
 }
 
 let void stop() {
-    return true                       // une fonction void ne renvoie rien
+    return 2                     // une fonction void ne renvoie rien
 }
