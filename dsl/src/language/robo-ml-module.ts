@@ -66,6 +66,10 @@ export function createRoboMlServices(context: DefaultSharedModuleContext): {
     );
     shared.ServiceRegistry.register(RoboMl);
     registerValidationChecks(RoboMl);
+    // Langium ne crée un service que la première fois qu'on y accède.
+    // Cette ligne force donc la création du tisseur : son constructeur s'abonne au DocumentBuilder
+    // et ajoute la méthode `accept` aux nœuds de chaque document construit sans erreur.
+    // Sans elle, l'interpréteur échouerait avec « accept is not a function ».
     RoboMl.visitors.RoboMlAcceptWeaver; // instancie le tisseur qui ajoute `accept` aux noeuds
     if (!context.connection) {
         // We don't run inside a language server
