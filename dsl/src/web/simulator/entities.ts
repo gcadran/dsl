@@ -45,14 +45,25 @@ export class Robot implements Entities{
     }
 
     // Déplace le robot, en s'arrêtant au premier obstacle.
+    // Repère : x vers la droite, y vers le BAS (repère de l'écran). L'angle 0 regarde vers +x et
+    // un angle croissant tourne donc dans le sens des aiguilles d'une montre à l'écran.
+    // `direction` est en radians ; `dist` en mm.
     private translate(direction:number, dist:number) : void {
         if (dist < 0) {
             direction += Math.PI;
             dist = -dist;
         }
+        // Rayon lancé depuis le centre du robot dans la direction du mouvement.
+        // Le `.scale(-1)` est voulu : getPoiFinder (utils.ts, fourni) ne garde que les points
+        // situés du côté OPPOSÉ au vecteur du rayon (condition `u > 0`). On inverse donc le
+        // vecteur pour détecter les obstacles qui sont bien devant. (Même chose dans getRay.)
         const ray = new Ray(this.pos, Vector.fromAngle(direction, 10000).scale(-1));
         const hit = ray.intersect(this.scene.entities);
+        // Espace libre = distance jusqu'à l'obstacle moins une demi-longueur de robot
+        // (le robot s'arrête quand son bord touche l'obstacle, pas son centre).
         const free = hit ? Math.max(0, hit.minus(this.pos).norm() - this.size.x / 2) : dist;
+        // On avance de la distance demandée, sans dépasser l'espace libre.
+        // `pos` est remplacé par un nouveau Vector (l'ancien n'est pas modifié).
         this.pos = this.pos.plus(Vector.fromAngle(direction, Math.min(dist, free)));
     }
 
