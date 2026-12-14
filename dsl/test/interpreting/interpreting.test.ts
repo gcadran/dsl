@@ -90,10 +90,14 @@ describe('Interpreting', () => {
         expect(state(result)).toMatchObject({ x: 10 });
     });
 
+    test('the interpreter also checks types when validation is skipped', async () => {
+        const document = await parse('let void entry () { var number x = 1 + true }');
+        expect(interpret(document.parseResult.value).error).toBe('Un nombre est attendu ici.');
+    });
+
     test('runtime errors stop the program with a message', async () => {
         const error = async (body: string) => (await run(`let void entry () { ${body} }`)).error;
         expect(await error('var number x = 1 / 0')).toBe('Division par zéro.');
-        expect(await error('var number x = 1 + true')).toBe('Un nombre est attendu ici.');
         expect(await error('loop true { }')).toContain('boucle sans fin');
         expect(await error('x = 1 var number x')).toBeUndefined();
         expect(await error('var number y = x var number x')).toContain('avant d\'être déclarée');

@@ -17,11 +17,13 @@
  */
 import type {
     Assignment, BinaryExpr, Block, BooleanLiteral, ConditionStructure, EntryFunction, FunctionCall, FunctionDecl,
-    GetDistance, GetTimestamp, If, Loop, Movement, NumberLiteral, Parameter, Program, Return, RoboMlVisitor,
+    Expression, GetDistance, GetTimestamp, If, Loop, Movement, NumberLiteral, Parameter, Program, Return, RoboMlVisitor,
     Rotation, SetSpeed, UnaryExpr, Unit, VarDecl, VarRef, Variable,
 } from './robo-ml-visitor.js';
 import { Timestamp } from '../web/simulator/entities.js';
 import { BaseScene, type Scene } from '../web/simulator/scene.js';
+import type { Expression as AstExpression, Type } from '../language/generated/ast.js';
+import { TypeChecker } from './type-checker.js';
 
 /** Valeur d'une variable ou d'une expression RoboML. */
 export type Value = number | boolean;
@@ -43,11 +45,11 @@ const MM_PER_UNIT: Record<Unit, number> = { mm: 1, cm: 10, m: 1000 };
 export class RuntimeError extends Error { }
 
 /**
- * Sert à quitter la fonction en cours quand on rencontre un `return`.
- * Le `return` peut être enfoui dans plusieurs blocs / boucles / if : on le lance comme
- * une exception (`throw`), ce qui remonte la pile d'appels jusqu'au `catch` de
+ * Sert à quitter la fonction en cours quand on rencontre un return.
+ * Le return peut être enfoui dans plusieurs blocs / boucles / if : on le lance comme
+ * une exception (throw), ce qui remonte la pile d'appels jusqu'au catch de
  * `visitFunctionDecl` (ou `visitEntryFunction`), qui récupère la valeur renvoyée.
- * Ce n'est volontairement pas une sous-classe d'`Error` : ce n'est pas une erreur.
+ * Ce n'est volontairement pas une sous-classe d'`Error` car ce n'est pas une erreur.
  */
 class ReturnSignal {
     constructor(readonly value: Value | undefined) { }
@@ -62,7 +64,7 @@ export class Interpreter implements RoboMlVisitor {
     /**
      * Variables de l'appel en cours, rangées par déclaration.
      *
-     * La clé est le nœud de l'AST qui déclare la variable (`VarDecl` ou `Parameter`), et non
+     * La clé est le noeud de l'AST qui déclare la variable (`VarDecl` ou `Parameter`), et non
      * son nom : Langium a déjà résolu chaque référence (`VarRef`, `Assignment`) vers sa
      * déclaration, donc pas besoin de gérer nous-mêmes les portées ni les noms en double.
      *
@@ -75,6 +77,8 @@ export class Interpreter implements RoboMlVisitor {
     private callDepth = 0;
     /** Nombre d'instructions déjà exécutées (pour détecter une boucle infinie). */
     private executed = 0;
+
+    private readonly types = new TypeChecker();
 
     /** La scène contient le robot, les murs et l'horloge que le programme va modifier. */
     constructor(readonly scene: Scene) { }
@@ -134,18 +138,15 @@ export class Interpreter implements RoboMlVisitor {
      */
     visitVarDecl(node: VarDecl): void {
         const defaultValue = node.type === 'number' ? 0 : false;
+        if (node.initialValue) this.expectType(node.initialValue, node.type);
         this.frame.set(node, node.initialValue ? this.evaluate(node.initialValue) : defaultValue);
     }
 
     /** `x = ...` : la référence `variable` a déjà été résolue par Langium vers sa déclaration. */
     visitAssignment(node: Assignment): void {
         const variable = node.variable.ref!;
+        this.expectType(node.value, variable.type);
         const value = this.evaluate(node.value);
-        // Les types RoboML s'appellent 'number' et 'boolean', exactement comme les
-        // résultats de `typeof` en JavaScript, donc on peut les comparer directement.
-        if (typeof value !== variable.type) {
-            throw new RuntimeError(`La variable '${variable.name}' est de type '${variable.type}'.`);
-        }
         this.frame.set(variable, value);
     }
 
@@ -222,7 +223,10 @@ export class Interpreter implements RoboMlVisitor {
      */
     visitFunctionCall(node: FunctionCall): Value | undefined {
         const fn = node.function.ref as FunctionDecl;
-        const args = node.arguments.map(argument => this.evaluate(argument));
+        const args = node.arguments.map((argument, i) => {
+            this.expectType(argument, fn.parameters[i].type);
+            return this.evaluate(argument);
+        });
         if (this.callDepth >= MAX_CALL_DEPTH) {
             throw new RuntimeError(`Trop d'appels imbriqués (récursion sans fin dans '${fn.name}' ?).`);
         }
@@ -309,11 +313,8 @@ export class Interpreter implements RoboMlVisitor {
     }
 
     // ---- Outils -----------------------------------------------------
-    // Le paramètre `node` est typé « n'importe quel nœud qui a une méthode accept » :
-    // ce sont des expressions de l'AST.
-
     /** Évalue une expression ; refuse le résultat d'une fonction `void`. */
-    private evaluate(node: { accept: (visitor: RoboMlVisitor) => any }): Value {
+    private evaluate(node: Expression): Value {
         const value = node.accept(this);
         if (value === undefined) {
             throw new RuntimeError('Une fonction void ne donne pas de valeur.');
@@ -321,18 +322,26 @@ export class Interpreter implements RoboMlVisitor {
         return value;
     }
 
+    /**
+     * Demande au vérificateur de types si l'expression a bien le type attendu, avant de l'évaluer.
+     * La validation l'a normalement déjà garanti : c'est une sécurité.
+     */
+    private expectType(node: Expression, expected: Type): void {
+        if (this.types.mismatch(node as unknown as AstExpression, expected)) {
+            throw new RuntimeError(expected === 'number' ? 'Un nombre est attendu ici.' : 'Un booléen est attendu ici.');
+        }
+    }
+
     /** Évalue une expression qui doit donner un nombre. */
-    private number(node: { accept: (visitor: RoboMlVisitor) => any }): number {
-        const value = this.evaluate(node);
-        if (typeof value !== 'number') throw new RuntimeError('Un nombre est attendu ici.');
-        return value;
+    private number(node: Expression): number {
+        this.expectType(node, 'number');
+        return this.evaluate(node) as number;
     }
 
     /** Évalue une expression qui doit donner un booléen (conditions de `loop` / `if`, `and`, `or`, `not`). */
-    private boolean(node: { accept: (visitor: RoboMlVisitor) => any }): boolean {
-        const value = this.evaluate(node);
-        if (typeof value !== 'boolean') throw new RuntimeError('Un booléen est attendu ici.');
-        return value;
+    private boolean(node: Expression): boolean {
+        this.expectType(node, 'boolean');
+        return this.evaluate(node) as boolean;
     }
 
     /**

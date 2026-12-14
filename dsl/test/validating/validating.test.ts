@@ -49,7 +49,7 @@ describe('Validating', () => {
             let number twice(number x) { Forward x in cm }
             let number half(number x) { return }
         `)).toEqual([
-            "error: La fonction 'entry' est 'void' : elle ne peut pas renvoyer de valeur.",
+            "error: La fonction est 'void' : elle ne peut pas renvoyer de valeur.",
             "error: La fonction 'stop' est 'void' : elle ne peut pas renvoyer de valeur.",
             "error: La fonction 'twice' doit renvoyer une valeur de type 'number'.",
             "error: La fonction 'half' doit renvoyer une valeur de type 'number'.",
@@ -67,6 +67,51 @@ describe('Validating', () => {
         `)).toEqual([
             "error: La fonction 'double' doit renvoyer une valeur de type 'number', pas 'boolean'.",
             "error: La fonction 'isFar' doit renvoyer une valeur de type 'boolean', pas 'number'.",
+        ]);
+    });
+
+    test('rule 4: a name cannot be declared twice where it is visible', async () => {
+        expect(await diagnosticsOf(`
+            let void entry () {
+                var number a = 0
+                if a == 0 { var number a = 1 }
+                if a == 0 { var number b = 1 } else { var number b = 2 }
+            }
+            let void walk(number d) { var number d = 2 }
+            let void walk(number e, number e) { }
+        `)).toEqual([
+            "error: La fonction 'walk' est déjà déclarée.",
+            "error: Le nom 'a' est déjà déclaré.",
+            "error: Le nom 'd' est déjà déclaré.",
+            "error: Le nom 'e' est déjà déclaré.",
+        ]);
+    });
+
+    test('type checking of expressions and instructions', async () => {
+        const errors = async (body: string) =>
+            diagnosticsOf(`let void entry () { ${body} } let void walk(number d) { }`);
+        expect(await errors('var number count = 0 + true'))
+            .toEqual(["error: L'opérande de '+' doit être de type 'number', pas 'boolean'."]);
+        expect(await errors('var boolean b = 1 and true'))
+            .toEqual(["error: L'opérande de 'and' doit être de type 'boolean', pas 'number'."]);
+        expect(await errors('var number x = true'))
+            .toEqual(["error: La valeur de 'x' doit être de type 'number', pas 'boolean'."]);
+        expect(await errors('loop 1 { }')).toEqual(["error: La condition doit être de type 'boolean', pas 'number'."]);
+        expect(await errors('walk(false)')).toEqual(["error: L'argument 'd' de 'walk' doit être de type 'number', pas 'boolean'."]);
+        expect(await errors('Forward walk(1) in cm')).toEqual(["error: La distance doit être de type 'number', pas 'void'."]);
+        expect(await errors('if 1 == true { }'))
+            .toEqual(["error: L'opérateur '==' compare deux valeurs de même type, pas 'number' et 'boolean'."]);
+    });
+
+    test('chained comparisons are rejected by the type checker', async () => {
+        expect(await diagnosticsOf('let void entry () { var number count = 0 loop count < 4 > 5 == true { } }'))
+            .toEqual(["error: L'opérande de '>' doit être de type 'number', pas 'boolean'."]);
+    });
+
+    test('rule 6: warning for a variable without initial value', async () => {
+        expect(await diagnosticsOf('let void entry () { var number x var boolean b x = x + 1 }')).toEqual([
+            "warning: La variable 'x' n'a pas de valeur initiale : elle vaudra 0.",
+            "warning: La variable 'b' n'a pas de valeur initiale : elle vaudra false.",
         ]);
     });
 
