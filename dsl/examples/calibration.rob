@@ -1,0 +1,7 @@
+// Calibration de la rotation sur le vrai robot :
+// le robot doit faire exactement un tour complet, s'arrêter, puis un quart de tour.
+let void entry () {
+    Clock 360
+    Forward 20 in cm
+    Clock 90
+}

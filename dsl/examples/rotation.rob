@@ -1,0 +1,5 @@
+// Mesure de la rotation sur le vrai robot : un seul quart de tour, puis arrêt.
+// Noter l'angle réellement fait (90°, 180°, un tour et demi, ...).
+let void entry () {
+    Clock 90
+}

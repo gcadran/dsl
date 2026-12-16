@@ -1,6 +1,11 @@
 /*
  * Compilateur RoboML -> Arduino.
- * Chaque visitXxx renvoie le code C++ du nœud visité ; visitProgram renvoie le fichier .ino complet.
+ *
+ * Même principe que l'interpréteur (patron visiteur), mais au lieu d'exécuter le programme,
+ * chaque visitXxx renvoie le code C++ du nœud visité :
+ *  - une expression renvoie une expression C++ (ex. "(v_count + 1.0)"),
+ *  - une instruction renvoie une ligne déjà indentée,
+ *  - visitProgram renvoie le fichier .ino complet.
  */
 import type {
     Assignment, BinaryExpr, Block, BooleanLiteral, ConditionStructure, EntryFunction, FunctionCall, FunctionDecl,
@@ -8,12 +13,15 @@ import type {
     Rotation, SetSpeed, Statement, UnaryExpr, Unit, VarDecl, VarRef, Variable,
 } from './robo-ml-visitor.js';
 
+/** N'importe quel nœud de l'AST (il a une méthode accept). */
 type Visitable = { accept: (visitor: RoboMlVisitor) => any };
 
+/** Tout est converti en millimètres dans le code généré, comme dans l'interpréteur. */
 const MM_PER_UNIT: Record<Unit, number> = { mm: 1, cm: 10, m: 1000 };
 
 const INDENT = '  ';
 
+/** Constantes définies dans ARDUINO_HEADER. */
 const DIRECTION_CONSTANT: Record<Movement['direction'], string> = {
     Forward: 'RB_FORWARD',
     Backward: 'RB_BACKWARD',
@@ -21,8 +29,14 @@ const DIRECTION_CONSTANT: Record<Movement['direction'], string> = {
     Right: 'RB_RIGHT',
 };
 
+/** Opérateurs RoboML qui ne s'écrivent pas comme en C++ (les autres sont identiques). */
 const CPP_OPERATOR: Record<string, string> = { and: '&&', or: '||', not: '!' };
 
+/**
+ * Début de chaque .ino : bibliothèques et roues (repris de l'exemple fourni),
+ * puis les fonctions rb_* appelées par le code traduit (rb_move, rb_turn, ...).
+ * Le robot ne mesure pas la distance parcourue : on roule pendant distance / vitesse.
+ */
 const ARDUINO_HEADER = `\
 #include <PinChangeInt.h>
 #include <PinChangeIntConfig.h>
@@ -51,8 +65,15 @@ Omni4WD Omni(&wheel1, &wheel2, &wheel3, &wheel4);
 #define RB_TRIG_PIN 6
 #define RB_ECHO_PIN 13
 #define RB_MAX_DISTANCE_MM 4000.0
-#define RB_ROTATION_DEG_PER_S 90.0
 #define RB_PAUSE_MS 200
+
+// Rotation : vitesse demandée à setCarRotateRight / setCarRotateLeft (mm/s), et vitesse
+// à laquelle le robot tourne alors réellement, MESURÉE sur le robot (degrés par seconde).
+// La formule de la bibliothèque Omni4WD (WHEELSPAN = 300 mm par défaut) prévoit 81 °/s,
+// mais le robot tourne deux fois plus vite : Clock 90 calculé avec 81 °/s faisait 180°.
+// Si les virages sont encore faux : nouvelle valeur = valeur actuelle x angle réel / angle demandé.
+#define RB_ROTATION_SPEED 150
+#define RB_ROTATION_DEG_PER_S 162.0
 
 #define RB_FORWARD 0
 #define RB_BACKWARD 1
@@ -100,10 +121,8 @@ void rb_turn(bool clockwise, float degrees) {
     clockwise = !clockwise;
   }
   if (degrees == 0) return;
-  float wheelDistanceFromCenter = sqrt(pow(Omni.getWheelspan() / 2.0, 2) * 2);
-  int wheelSpeed = RB_ROTATION_DEG_PER_S * PI / 180.0 * wheelDistanceFromCenter;
-  if (clockwise) Omni.setCarRotateRight(wheelSpeed);
-  else Omni.setCarRotateLeft(wheelSpeed);
+  if (clockwise) Omni.setCarRotateRight(RB_ROTATION_SPEED);
+  else Omni.setCarRotateLeft(RB_ROTATION_SPEED);
   unsigned int durationMs = degrees / RB_ROTATION_DEG_PER_S * 1000.0;
   Omni.delayMS(durationMs);
   rb_stop();
@@ -130,6 +149,10 @@ float rb_getTimestamp() {
 }
 `;
 
+/**
+ * Fin de chaque .ino : setup() et loop() obligatoires en Arduino.
+ * loop() est répétée à l'infini : le programme RoboML (f_entry) n'est lancé qu'une fois.
+ */
 const ARDUINO_FOOTER = `\
 void setup() {
   TCCR1B = TCCR1B & 0xf8 | 0x01;
@@ -152,8 +175,10 @@ void loop() {
 }
 `;
 
+/** Traduit un programme RoboML en programme Arduino. */
 export class Compiler implements RoboMlVisitor {
 
+    /** Niveau d'indentation des lignes générées (augmente à chaque bloc). */
     private depth = 0;
 
     // ---- Structure du programme -------------------------------------
@@ -182,6 +207,7 @@ export class Compiler implements RoboMlVisitor {
         ].join('\n');
     }
 
+    /** La fonction entry devient f_entry, appelée depuis loop(). */
     visitEntryFunction(node: EntryFunction): string {
         return `void f_entry() ${node.body.accept(this)}`;
     }
@@ -201,6 +227,7 @@ export class Compiler implements RoboMlVisitor {
         return `${this.cppType(node.type)} ${this.variableName(node)}`;
     }
 
+    /** { ... } : les instructions sont indentées d'un niveau de plus que l'accolade. */
     visitBlock(node: Block): string {
         const closingBrace = INDENT.repeat(this.depth) + '}';
         this.depth++;
@@ -211,6 +238,7 @@ export class Compiler implements RoboMlVisitor {
 
     // ---- Instructions -----------------------------------------------
 
+    /** Sans valeur initiale : 0 pour un nombre, false pour un booléen (comme l'interpréteur). */
     visitVarDecl(node: VarDecl): string {
         const value = node.initialValue ? node.initialValue.accept(this) : this.defaultValue(node.type);
         return this.line(`${this.cppType(node.type)} ${this.variableName(node)} = ${value};`);
@@ -220,10 +248,12 @@ export class Compiler implements RoboMlVisitor {
         return this.line(`${this.variableName(node.variable.ref!)} = ${node.value.accept(this)};`);
     }
 
+    /** Classe abstraite du métamodèle (parent de Loop et If) : jamais présente dans l'AST. */
     visitConditionStructure(_node: ConditionStructure): never {
         throw new Error('ConditionStructure est abstraite.');
     }
 
+    /** loop condition { ... } est un while. */
     visitLoop(node: Loop): string {
         return this.line(`while (${node.condition.accept(this)}) ${node.body.accept(this)}`);
     }
@@ -240,22 +270,26 @@ export class Compiler implements RoboMlVisitor {
         return this.line(node.value ? `return ${node.value.accept(this)};` : 'return;');
     }
 
+    /** Forward 30 in cm -> rb_move(RB_FORWARD, (30.0 * 10.0)); */
     visitMovement(node: Movement): string {
         const distance = this.toMillimeters(node.distance, node.unit);
         return this.line(`rb_move(${DIRECTION_CONSTANT[node.direction]}, ${distance});`);
     }
 
+    /** Clock 90 -> rb_turn(true, 90.0);  (true = sens horaire) */
     visitRotation(node: Rotation): string {
         const clockwise = node.direction === 'Clock';
         return this.line(`rb_turn(${clockwise}, ${node.angle.accept(this)});`);
     }
 
+    /** setSpeed(15 in cm) -> rb_setSpeed((15.0 * 10.0)); vitesse en mm/s */
     visitSetSpeed(node: SetSpeed): string {
         return this.line(`rb_setSpeed(${this.toMillimeters(node.speed, node.unit)});`);
     }
 
     // ---- Expressions ------------------------------------------------
 
+    /** Appel utilisé dans une expression ; utilisé seul sur une ligne, statement() ajoute le ";". */
     visitFunctionCall(node: FunctionCall): string {
         const fn = node.function.ref as FunctionDecl;
         const args = node.arguments.map(argument => argument.accept(this));
@@ -277,6 +311,7 @@ export class Compiler implements RoboMlVisitor {
         return this.variableName(node.variable.ref!);
     }
 
+    /** Le capteur mesure en mm : on divise pour obtenir l'unité demandée. */
     visitGetDistance(node: GetDistance): string {
         const millimetersPerUnit = MM_PER_UNIT[node.unit];
         if (millimetersPerUnit === 1) return 'rb_getDistance()';
@@ -292,6 +327,7 @@ export class Compiler implements RoboMlVisitor {
         return `(${operator}${node.operand.accept(this)})`;
     }
 
+    /** Toujours entre parenthèses : la priorité des opérateurs est déjà donnée par l'AST. */
     visitBinaryExpr(node: BinaryExpr): string {
         const operator = CPP_OPERATOR[node.operator] ?? node.operator;
         return `(${node.left.accept(this)} ${operator} ${node.right.accept(this)})`;
@@ -299,16 +335,19 @@ export class Compiler implements RoboMlVisitor {
 
     // ---- Outils -----------------------------------------------------
 
+    /** Une instruction d'un bloc. Un appel de fonction seul sur sa ligne a besoin d'un ";". */
     private statement(statement: Statement): string {
         const code: string = statement.accept(this);
         const isCallAlone = statement.$type === 'FunctionCall';
         return isCallAlone ? this.line(`${code};`) : code;
     }
 
+    /** Une ligne indentée au niveau courant. */
     private line(code: string): string {
         return INDENT.repeat(this.depth) + code;
     }
 
+    /** Expression convertie en mm (ou mm/s) : multipliée seulement si l'unité n'est pas déjà mm. */
     private toMillimeters(expression: Visitable, unit: Unit): string {
         const code = expression.accept(this);
         const millimetersPerUnit = MM_PER_UNIT[unit];
@@ -316,6 +355,7 @@ export class Compiler implements RoboMlVisitor {
         return `(${code} * ${millimetersPerUnit}.0)`;
     }
 
+    /** Ex. : float f_fact(float v_n) */
     private signature(fn: FunctionDecl): string {
         const parameters = fn.parameters.map(parameter => parameter.accept(this));
         return `${this.cppType(fn.returnType)} ${this.functionName(fn)}(${parameters.join(', ')})`;
@@ -343,6 +383,7 @@ export class Compiler implements RoboMlVisitor {
     }
 }
 
+/** Point d'entrée appelé par la CLI (generator.ts) : renvoie le contenu du fichier .ino. */
 export function compile(program: unknown): string {
     return (program as Program).accept(new Compiler());
 }

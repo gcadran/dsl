@@ -1,0 +1,8 @@
+// Test simple sur le vrai robot : aller, demi-tour, retour.
+// Le robot doit revenir à son point de départ, en regardant dans l'autre sens.
+let void entry () {
+    setSpeed(15 in cm)
+    Forward 50 in cm
+    Clock 180
+    Forward 50 in cm
+}
