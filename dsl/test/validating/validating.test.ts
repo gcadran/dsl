@@ -121,8 +121,8 @@ describe('Validating', () => {
             let void Turn(number Angle) { Clock Angle }
         `)).toEqual([
             "warning: Le nom 'My_Count' devrait être en camelCase (ex. : maVariable).",
-            "warning: Le nom 'Angle' devrait être en camelCase (ex. : maVariable).",
             "warning: Le nom 'Turn' devrait être en camelCase (ex. : maVariable).",
+            "warning: Le nom 'Angle' devrait être en camelCase (ex. : maVariable).",
         ]);
     });
 });

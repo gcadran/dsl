@@ -1,16 +1,16 @@
-import { AstUtils, type ValidationAcceptor, type ValidationChecks } from 'langium';
+import { type ValidationAcceptor, type ValidationChecks } from 'langium';
 import {
-    isFunctionDecl, isIf, isLoop, isReturn, isVarDecl,
+    isFunctionDecl, isIf, isLoop, isVarDecl,
     type Block,
     type EntryFunction,
     type FunctionCall,
     type FunctionDecl,
     type Parameter,
     type Program,
-    type Return,
     type RoboMlAstType,
     type VarDecl,
 } from './generated/ast.js';
+import { registerVisitorAsValidator } from '../semantics/robo-ml-visitor.js';
 import { TypeChecker } from '../semantics/type-checker.js';
 import type { RoboMlServices } from './robo-ml-module.js';
 
@@ -22,28 +22,16 @@ export function registerValidationChecks(services: RoboMlServices) {
     const validator = services.validation.RoboMlValidator;
     const checks: ValidationChecks<RoboMlAstType> = {
         FunctionCall: validator.checkArgumentCount,
-        FunctionDecl: [validator.checkReturns, validator.checkCamelCase, validator.checkUniqueVariables],
-        EntryFunction: [validator.checkEntryReturns, validator.checkUniqueVariables],
+        FunctionDecl: [validator.checkCamelCase, validator.checkUniqueVariables],
+        EntryFunction: validator.checkUniqueVariables,
         Program: validator.checkUniqueFunctions,
         VarDecl: [validator.checkCamelCase, validator.checkInitialValue],
         Parameter: validator.checkCamelCase,
     };
     registry.register(checks, validator);
 
-    // Règles de typage, regroupées dans le vérificateur de types.
-    const types = validator.types;
-    const typeChecks: ValidationChecks<RoboMlAstType> = {
-        BinaryExpr: types.checkBinaryExpr,
-        UnaryExpr: types.checkUnaryExpr,
-        VarDecl: types.checkVarDecl,
-        Assignment: types.checkAssignment,
-        ConditionStructure: types.checkCondition, // loop et if
-        Movement: types.checkMovement,
-        Rotation: types.checkRotation,
-        SetSpeed: types.checkSetSpeed,
-        FunctionCall: types.checkArgumentTypes,
-    };
-    registry.register(typeChecks, types);
+    // Règles de typage (dont les `return`) : un visiteur qui parcourt tout le programme.
+    registerVisitorAsValidator(new TypeChecker(), services);
 }
 
 const CAMEL_CASE = /^[a-z][a-zA-Z0-9]*$/;
@@ -52,8 +40,6 @@ const CAMEL_CASE = /^[a-z][a-zA-Z0-9]*$/;
  * Implementation of custom validations.
  */
 export class RoboMlValidator {
-
-    readonly types = new TypeChecker();
 
     /** Règle 1 (erreur) : un appel doit donner autant d'arguments que la fonction a de paramètres. */
     checkArgumentCount(call: FunctionCall, accept: ValidationAcceptor): void {
@@ -66,42 +52,6 @@ export class RoboMlValidator {
         if (given !== expected) {
             accept('error', `La fonction '${fn.name}' attend ${expected} argument(s), mais ${given} ont été donné(s).`,
                 { node: call, property: 'function' });
-        }
-    }
-
-    /** Règle 2 (erreur) : les `return` doivent correspondre au type de retour de la fonction. */
-    checkReturns(fn: FunctionDecl, accept: ValidationAcceptor): void {
-        const returns = collectReturns(fn);
-        if (fn.returnType === 'void') {
-            for (const ret of returns.filter(r => r.value)) {
-                accept('error', `La fonction '${fn.name}' est 'void' : elle ne peut pas renvoyer de valeur.`,
-                    { node: ret, property: 'value' });
-            }
-            return;
-        }
-        if (returns.length === 0) {
-            accept('error', `La fonction '${fn.name}' doit renvoyer une valeur de type '${fn.returnType}'.`,
-                { node: fn, property: 'name' });
-        }
-        for (const ret of returns) {
-            if (!ret.value) {
-                accept('error', `La fonction '${fn.name}' doit renvoyer une valeur de type '${fn.returnType}'.`,
-                    { node: ret });
-                continue;
-            }
-            const actual = this.types.mismatch(ret.value, fn.returnType);
-            if (actual) {
-                accept('error', `La fonction '${fn.name}' doit renvoyer une valeur de type '${fn.returnType}', pas '${actual}'.`,
-                    { node: ret, property: 'value' });
-            }
-        }
-    }
-
-    /** Règle 2 bis (erreur) : si la fonction est 'void', elle ne renvoie rien. */
-    checkEntryReturns(entry: EntryFunction, accept: ValidationAcceptor): void {
-        for (const ret of collectReturns(entry).filter(r => r.value)) {
-            accept('error', `La fonction est 'void' : elle ne peut pas renvoyer de valeur.`,
-                { node: ret, property: 'value' });
         }
     }
 
@@ -164,9 +114,4 @@ export class RoboMlValidator {
         }
     }
 
-}
-
-function collectReturns(fn: FunctionDecl | EntryFunction): Return[] {
-    // pendant la frappe, le corps de la fonction peut ne pas encore exister
-    return fn.body ? AstUtils.streamAllContents(fn.body).filter(isReturn).toArray() : [];
 }

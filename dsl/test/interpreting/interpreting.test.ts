@@ -92,13 +92,23 @@ describe('Interpreting', () => {
 
     test('the interpreter also checks types when validation is skipped', async () => {
         const document = await parse('let void entry () { var number x = 1 + true }');
-        expect(interpret(document.parseResult.value).error).toBe('Un nombre est attendu ici.');
+        expect(interpret(document.parseResult.value).error).toBe("L'opérande de '+' doit être de type 'number', pas 'boolean'.");
+    });
+
+    test('an infinite loop is not an error: it is simulated up to a limit', async () => {
+        const moving = await run('let void entry () { loop true { Forward 1 in m Clock 90 } }');
+        expect(moving.error).toBeUndefined();
+        expect(moving.truncated).toBe(true);
+        expect(moving.scene.timestamps.length).toBeGreaterThan(10_000);
+
+        const empty = await run('let void entry () { loop true { } }');
+        expect(empty).toMatchObject({ truncated: true });
+        expect(empty.error).toBeUndefined();
     });
 
     test('runtime errors stop the program with a message', async () => {
         const error = async (body: string) => (await run(`let void entry () { ${body} }`)).error;
         expect(await error('var number x = 1 / 0')).toBe('Division par zéro.');
-        expect(await error('loop true { }')).toContain('boucle sans fin');
         expect(await error('x = 1 var number x')).toBeUndefined();
         expect(await error('var number y = x var number x')).toContain('avant d\'être déclarée');
         const recursion = await run('let void entry () { f() } let void f() { f() }');

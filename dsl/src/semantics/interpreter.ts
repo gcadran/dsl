@@ -22,15 +22,18 @@ import type {
 } from './robo-ml-visitor.js';
 import { Timestamp } from '../web/simulator/entities.js';
 import { BaseScene, type Scene } from '../web/simulator/scene.js';
-import type { Expression as AstExpression, Type } from '../language/generated/ast.js';
 import { TypeChecker } from './type-checker.js';
+import type { Program as AstProgram } from '../language/generated/ast.js';
 
 /** Valeur d'une variable ou d'une expression RoboML. */
 export type Value = number | boolean;
 
 /** Vitesse de rotation du robot, en degrés par seconde. */
 const ROTATION_SPEED = 90;
-/** Garde-fous contre les programmes qui ne s'arrêtent jamais. */
+/**
+ * La simulation est entièrement calculée avant d'être rejouée : un programme qui ne s'arrête jamais
+ * (`loop true`) est donc calculé jusqu'à cette limite, puis rejoué. Ce n'est pas une erreur.
+ */
 const MAX_STATEMENTS = 100_000; // nombre max d'instructions exécutées au total
 const MAX_CALL_DEPTH = 500;     // nombre max d'appels de fonctions imbriqués (récursion)
 
@@ -38,7 +41,7 @@ const MAX_CALL_DEPTH = 500;     // nombre max d'appels de fonctions imbriqués (
 const MM_PER_UNIT: Record<Unit, number> = { mm: 1, cm: 10, m: 1000 };
 
 /**
- * Erreur due au programme RoboML lui-même (division par zéro, boucle infinie, ...).
+ * Erreur due au programme RoboML lui-même (division par zéro par exemple).
  * Elle est rattrapée par `interpret` et affichée à l'utilisateur.
  * Toute autre exception est un bug de l'interpréteur et n'est pas rattrapée.
  */
@@ -54,6 +57,9 @@ export class RuntimeError extends Error { }
 class ReturnSignal {
     constructor(readonly value: Value | undefined) { }
 }
+
+/** Arrête le calcul quand la limite de simulation est atteinte (ce n'est pas une erreur). */
+class SimulationLimit { }
 
 /**
  * Exécute un programme RoboML.
@@ -75,10 +81,8 @@ export class Interpreter implements RoboMlVisitor {
     private frame = new Map<Variable, Value>();
     /** Profondeur actuelle des appels de fonctions (pour détecter une récursion infinie). */
     private callDepth = 0;
-    /** Nombre d'instructions déjà exécutées (pour détecter une boucle infinie). */
+    /** Nombre d'instructions et de tours de boucle déjà exécutés (voir `MAX_STATEMENTS`). */
     private executed = 0;
-
-    private readonly types = new TypeChecker();
 
     /** La scène contient le robot, les murs et l'horloge que le programme va modifier. */
     constructor(readonly scene: Scene) { }
@@ -138,14 +142,12 @@ export class Interpreter implements RoboMlVisitor {
      */
     visitVarDecl(node: VarDecl): void {
         const defaultValue = node.type === 'number' ? 0 : false;
-        if (node.initialValue) this.expectType(node.initialValue, node.type);
         this.frame.set(node, node.initialValue ? this.evaluate(node.initialValue) : defaultValue);
     }
 
     /** `x = ...` : la référence `variable` a déjà été résolue par Langium vers sa déclaration. */
     visitAssignment(node: Assignment): void {
         const variable = node.variable.ref!;
-        this.expectType(node.value, variable.type);
         const value = this.evaluate(node.value);
         this.frame.set(variable, value);
     }
@@ -223,10 +225,7 @@ export class Interpreter implements RoboMlVisitor {
      */
     visitFunctionCall(node: FunctionCall): Value | undefined {
         const fn = node.function.ref as FunctionDecl;
-        const args = node.arguments.map((argument, i) => {
-            this.expectType(argument, fn.parameters[i].type);
-            return this.evaluate(argument);
-        });
+        const args = node.arguments.map(argument => this.evaluate(argument));
         if (this.callDepth >= MAX_CALL_DEPTH) {
             throw new RuntimeError(`Trop d'appels imbriqués (récursion sans fin dans '${fn.name}' ?).`);
         }
@@ -313,35 +312,19 @@ export class Interpreter implements RoboMlVisitor {
     }
 
     // ---- Outils -----------------------------------------------------
-    /** Évalue une expression ; refuse le résultat d'une fonction `void`. */
+    // Le vérificateur de types a déjà contrôlé le programme avant l'exécution (voir `interpret`) :
+    // ces fonctions n'ont plus qu'à calculer la valeur.
+
     private evaluate(node: Expression): Value {
-        const value = node.accept(this);
-        if (value === undefined) {
-            throw new RuntimeError('Une fonction void ne donne pas de valeur.');
-        }
-        return value;
+        return node.accept(this);
     }
 
-    /**
-     * Demande au vérificateur de types si l'expression a bien le type attendu, avant de l'évaluer.
-     * La validation l'a normalement déjà garanti : c'est une sécurité.
-     */
-    private expectType(node: Expression, expected: Type): void {
-        if (this.types.mismatch(node as unknown as AstExpression, expected)) {
-            throw new RuntimeError(expected === 'number' ? 'Un nombre est attendu ici.' : 'Un booléen est attendu ici.');
-        }
-    }
-
-    /** Évalue une expression qui doit donner un nombre. */
     private number(node: Expression): number {
-        this.expectType(node, 'number');
-        return this.evaluate(node) as number;
+        return node.accept(this);
     }
 
-    /** Évalue une expression qui doit donner un booléen (conditions de `loop` / `if`, `and`, `or`, `not`). */
     private boolean(node: Expression): boolean {
-        this.expectType(node, 'boolean');
-        return this.evaluate(node) as boolean;
+        return node.accept(this);
     }
 
     /**
@@ -357,10 +340,10 @@ export class Interpreter implements RoboMlVisitor {
         return value;
     }
 
-    /** Compte une instruction exécutée et arrête le programme s'il y en a trop (boucle sans fin). */
+    /** Compte une instruction et arrête le calcul une fois la limite de simulation atteinte. */
     private tick(): void {
         if (++this.executed > MAX_STATEMENTS) {
-            throw new RuntimeError('Exécution interrompue : trop d\'instructions (boucle sans fin ?).');
+            throw new SimulationLimit();
         }
     }
 
@@ -382,7 +365,9 @@ export class Interpreter implements RoboMlVisitor {
 export type Execution = {
     scene: Scene,
     /** Message de l'erreur qui a interrompu le programme, s'il y en a une. */
-    error?: string
+    error?: string,
+    /** Vrai si le programme tournait encore quand la limite de simulation a été atteinte. */
+    truncated?: boolean
 }
 
 /**
@@ -390,17 +375,21 @@ export type Execution = {
  * Le programme doit avoir été construit sans erreur par Langium (sinon le tisseur
  * n'a pas ajouté les méthodes `accept`).
  *
- * `program` est typé `unknown` car l'appelant manipule le type `Program` de l'AST généré
- * par Langium, alors qu'ici on a besoin du type `Program` du visiteur (avec `accept`).
- *
- * En cas d'erreur d'exécution, on renvoie quand même la scène : la page peut ainsi
- * rejouer tout ce que le robot a fait avant l'erreur.
  */
-export function interpret(program: unknown, scene: Scene = new BaseScene()): Execution {
+export function interpret(program: AstProgram, scene: Scene = new BaseScene()): Execution {
+    // Vérification des types, une seule fois, avant d'exécuter quoi que ce soit.
+    const errors = new TypeChecker().check(program as Program);
+    const typeError = errors[0];
+    if (typeError) {
+        return { scene, error: typeError };
+    }
     try {
         (program as Program).accept(new Interpreter(scene));
         return { scene };
     } catch (error) {
+        if (error instanceof SimulationLimit) {
+            return { scene, truncated: true };
+        }
         if (error instanceof RuntimeError) {
             return { scene, error: error.message };
         }

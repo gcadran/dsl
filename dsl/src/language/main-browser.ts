@@ -5,6 +5,7 @@ import { createRoboMlServices } from './robo-ml-module.js';
 import { interpret } from '../semantics/interpreter.js';
 import type { Scene } from '../web/simulator/scene.js';
 import type { ExecutionResult, SimulationData } from '../web/simulation-data.js';
+import type { Program as AstProgram } from '../language/generated/ast.js';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -28,7 +29,7 @@ startLanguageServer(shared);
  * Renvoie le programme du document et ses erreurs.
  * `program` n'est renseigné que s'il n'y a aucune erreur (le programme est alors exécutable).
  */
-async function getProgram(uri: string): Promise<{ program?: unknown, errors: string[] }> {
+async function getProgram(uri: string): Promise<{ program?: AstProgram, errors: string[] }> {
     // La lecture attend la fin des mises à jour du document en cours.
     return shared.workspace.WorkspaceLock.read(() => {
         const document = shared.workspace.LangiumDocuments.getDocument(URI.parse(uri));
@@ -41,7 +42,7 @@ async function getProgram(uri: string): Promise<{ program?: unknown, errors: str
             .filter(d => d.severity === 1)
             .map(d => `Ligne ${d.range.start.line + 1} : ${d.message}`);
         // parseResult.value = racine de l'AST (le nœud Program)
-        return { program: errors.length === 0 ? document.parseResult.value : undefined, errors };
+        return { program: errors.length === 0 ? document.parseResult.value as AstProgram : undefined, errors };
     });
 }
 
