@@ -1,0 +1,12 @@
+// Spirale : des lignes droites de plus en plus longues, avec un quart de tour entre chacune.
+let void entry () {
+    setSpeed(15 in cm)
+    var number length = 20          // longueur de la première ligne, en cm
+    var number lines = 0
+    loop lines < 8 {
+        Forward length in cm
+        Clock 90
+        length = length + 10        // chaque ligne fait 10 cm de plus
+        lines = lines + 1
+    }
+}
